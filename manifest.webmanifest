@@ -1,0 +1,16 @@
+{
+  "name": "Beim Arzt — Немецкий у врача",
+  "short_name": "У врача",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#100d12",
+  "theme_color": "#110d13",
+  "icons": [
+    {
+      "src": "img/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
