@@ -1,11 +1,12 @@
 // Кэш — только для файлов игры; личный прогресс живёт отдельно в localStorage.
-const CACHE = "beim-arzt-assets-v7";
+const CACHE = "beim-arzt-assets-v8";
 const SHELL = [
   "./",
   "./index.html",
   "./css/style.css?v=3",
   "./js/words.js",
-  "./js/app.js?v=3",
+  "./js/voices.js?v=1",
+  "./js/app.js?v=4",
   "./manifest.webmanifest",
   "./img/icon.svg",
   "./img/rose.webp",

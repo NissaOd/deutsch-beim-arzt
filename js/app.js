@@ -3,6 +3,7 @@
 
   // Основной словарь загружен из отдельного файла words.js.
   const lesson = window.DOCTOR_LESSON;
+  const voiceOptions = window.DOCTOR_VOICES;
   // Краткий способ получить HTML-элемент по id.
   const $ = (id) => document.getElementById(id);
   // Уникальное имя хранилища. Другие уроки не затрагиваются.
@@ -22,8 +23,8 @@
   }
   // Значения для настроек нового профиля.
   const DEFAULT_SETTINGS = {
-    voiceDe: "F",
-    voiceRu: "F",
+    voiceDe: "auto",
+    voiceRu: "auto",
     speed: ".8",
     direction: "de",
     fontSize: "normal",
@@ -100,7 +101,7 @@
     }
     const settings = raw.settings || {};
     for (const field of ["voiceDe", "voiceRu"]) {
-      if (["F", "M"].includes(settings[field]))
+      if (voiceOptions.valid(settings[field]))
         clean.settings[field] = settings[field];
     }
     if ([".65", ".8", "1"].includes(settings.speed))
@@ -427,7 +428,7 @@
   }
 
   // Резервный голос браузера нужен, если аудиопакет недоступен.
-  function browserSpeak(text, lang, rate, token) {
+  function browserSpeak(text, lang, rate, token, selected = "auto") {
     return new Promise((resolve) => {
       if (token !== audioEpoch || !window.speechSynthesis)
         return resolve(false);
@@ -442,23 +443,30 @@
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = lang === "de" ? "de-DE" : "ru-RU";
       utterance.rate = rate;
-      const voices = speechSynthesis.getVoices();
-      const voice = voices.find((v) => v.lang.toLowerCase().startsWith(lang));
+      const voice = voiceOptions.choose(lang, selected);
+      // Если выбранный конкретный голос недоступен, не подменяем его.
+      if (selected.startsWith("voice:") && !voice) return finish(false);
       if (voice) utterance.voice = voice;
       utterance.onend = () => finish(true);
       utterance.onerror = () => finish(false);
-      speechSynthesis.speak(utterance);
+      try { speechSynthesis.speak(utterance); } catch { finish(false); }
     });
   }
 
   // Воспроизводим слово или фразу выбранным женским/мужским голосом.
   async function clip(card, lang, token) {
-    const gender =
-      lang === "de" ? profile.settings.voiceDe : profile.settings.voiceRu;
+    const selected = lang === "de" ? profile.settings.voiceDe : profile.settings.voiceRu;
     const rate = lang === "de" ? Number(profile.settings.speed) : 0.9;
+    // Голоса браузера звучат напрямую, локальные записи остаются доступными без сети.
+    if (selected.startsWith("voice:")) return browserSpeak(card[lang], lang, rate, token, selected);
+    if (selected === "auto" && voiceOptions.choose(lang, selected)) {
+      if (await browserSpeak(card[lang], lang, rate, token, selected)) return true;
+      if (token !== audioEpoch) return false;
+    }
+    const gender = selected === "M" ? "M" : "F";
     await loadPack(card.pack);
     if (token !== audioEpoch) return false;
-    const source = window.DOCTOR_AUDIO[card.id + "_" + lang + gender];
+    const source = window.DOCTOR_AUDIO?.[card.id + "_" + lang + gender];
     if (!source) return browserSpeak(card[lang], lang, rate, token);
     return new Promise((resolve) => {
       const player = new Audio(source);
@@ -664,6 +672,8 @@
     ) {
       const u = new SpeechSynthesisUtterance(message);
       u.lang = "ru-RU";
+      const praiseVoice = voiceOptions.choose("ru", profile.settings.voiceRu);
+      if (praiseVoice) u.voice = praiseVoice;
       u.rate = 0.9;
       window.speechSynthesis?.speak(u);
     }
@@ -916,7 +926,9 @@
 
   // Настройки меняют только текущий профиль и автоматически сохраняются.
   function applySettings() {
-    for (const id of ["voiceDe", "voiceRu", "speed", "direction", "fontSize"])
+    voiceOptions.fill($("voiceDe"), "de", profile.settings.voiceDe);
+    voiceOptions.fill($("voiceRu"), "ru", profile.settings.voiceRu);
+    for (const id of ["speed", "direction", "fontSize"])
       $(id).value = profile.settings[id];
     $("soundPraise").checked = profile.settings.soundPraise;
     document.documentElement.classList.toggle(
@@ -932,9 +944,26 @@
       : "Браузер не позволяет сохранить прогресс. Сделай резервную копию.";
     $("settingsDialog").showModal();
   };
-  $("closeSettings").onclick = () => $("settingsDialog").close();
+  $("closeSettings").onclick = () => { stopAudio(); $("settingsDialog").close(); };
+  // При асинхронном появлении голосов Google обновляем варианты.
+  window.speechSynthesis?.addEventListener("voiceschanged", () => {
+    if (profile) applySettings();
+  });
+  // Проба выбранного голоса на короткой карточке, не меняет прогресс.
+  async function previewVoice(lang) {
+    stopAudio();
+    const token = audioEpoch;
+    const selected = profile.settings[lang === "de" ? "voiceDe" : "voiceRu"];
+    $("voiceNotice").textContent = "🔊 Слушаем…";
+    const ok = await clip(allCards[0], lang, token);
+    if (token === audioEpoch) $("voiceNotice").textContent = ok ? "Голос готов." : "Голос недоступен. Выбери другой из списка.";
+  }
+  $("previewDe").onclick = () => previewVoice("de");
+  $("previewRu").onclick = () => previewVoice("ru");
+  $("settingsDialog").addEventListener("close", stopAudio);
   for (const id of ["voiceDe", "voiceRu", "speed", "direction", "fontSize"]) {
     $(id).onchange = () => {
+      stopAudio();
       profile.settings[id] = $(id).value;
       applySettings();
       save();
